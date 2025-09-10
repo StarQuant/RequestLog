@@ -1,0 +1,510 @@
+﻿<Window x:Class="RequestLog.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        xmlns:local="clr-namespace:RequestLog"
+        mc:Ignorable="d"
+        WindowState="Maximized"
+        Title="请求工具" Height="500" Width="800" WindowStartupLocation="CenterScreen"
+        Icon="Resources/main.ico">
+
+    <Window.Resources>
+        <local:SessionStatusConverter x:Key="StatusConverter"/>
+        
+        <!-- 录制按钮样式 -->
+        <Style x:Key="RecordingButtonStyle" TargetType="Button">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" 
+                                Background="{TemplateBinding Background}" 
+                                BorderThickness="0" 
+                                CornerRadius="3">
+                            <ContentPresenter HorizontalAlignment="Center" 
+                                            VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                            <!-- 禁用状态不改变颜色，只改变透明度 -->
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="border" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        
+        <!-- 普通按钮样式 -->
+        <Style x:Key="NormalButtonStyle" TargetType="Button">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" 
+                                Background="{TemplateBinding Background}" 
+                                BorderThickness="0" 
+                                CornerRadius="3">
+                            <ContentPresenter HorizontalAlignment="Center" 
+                                            VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    
+    <Grid MouseLeftButtonDown="MainGrid_MouseLeftButtonDown">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        
+        <!-- 工具栏 -->
+        <Border Grid.Row="0" Background="#2E3440" Padding="10" MouseLeftButtonDown="Toolbar_MouseLeftButtonDown">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="StartRecordingBtn" Content="🔴 开始录制" 
+                        Background="#D63031" Foreground="White" 
+                        Style="{StaticResource RecordingButtonStyle}"
+                        Height="36" Width="80" Padding="15,8" Margin="0,0,10,0" 
+                        Click="StartRecording_Click"/>
+                        
+                <Button x:Name="StopRecordingBtn" Content="⏹️ 停止录制" 
+                        Background="#74B9FF" Foreground="White" 
+                        Style="{StaticResource RecordingButtonStyle}"
+                        Height="36" Width="80"  Padding="15,8" Margin="0,0,10,0" 
+                        IsEnabled="False" Click="StopRecording_Click"/>
+                        
+                <Button x:Name="NewSessionBtn" Content="📝 新建会话" 
+                        Background="#00B894" Foreground="White" 
+                        Style="{StaticResource NormalButtonStyle}"
+                        Height="36" Width="80"  Padding="15,8" Margin="0,0,10,0" 
+                        Click="NewSession_Click"/>
+                        
+                <Button x:Name="ExportBtn" Content="📁 导出数据" 
+                        Background="#FDCB6E" Foreground="#2E3440" 
+                        Style="{StaticResource NormalButtonStyle}"
+                        Height="36" Width="80"  Padding="15,8" Margin="0,0,10,0" 
+                        ToolTip="导出选中会话的所有数据（操作记录+网络请求）"
+                        Click="Export_Click"/>
+                        
+                <Separator Margin="15,0" Height="24"/>
+                
+                <TextBox x:Name="SessionNameTextBox" Width="200" Height="32"
+                         Text="新录制会话" Margin="0,0,10,0"
+                         VerticalContentAlignment="Center" 
+                         Padding="8,6"
+                         ToolTip="录制会话名称"/>
+                         
+                <TextBox x:Name="SessionDescTextBox" Width="250" Height="32"
+                         Text="" Margin="0,0,10,0"
+                         VerticalContentAlignment="Center" 
+                         Padding="8,6"
+                         ToolTip="会话描述（可选）"/>
+            </StackPanel>
+        </Border>
+        
+        <!-- 主内容区域 -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*"/>
+                <ColumnDefinition Width="5"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            
+            <!-- 浏览器区域 -->
+            <Border Grid.Column="0" Background="White" BorderBrush="#E5E5E5" BorderThickness="1">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    
+                    <!-- 地址栏 -->
+                    <Border Grid.Row="0" Background="#F8F9FA" BorderBrush="#E5E5E5" BorderThickness="0,0,0,1" Padding="10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            
+                            <TextBox x:Name="UrlTextBox" Grid.Column="0" 
+                                     Text="https://www.google.com" 
+                                     Height="32"
+                                     VerticalContentAlignment="Center" 
+                                     Padding="8,6"
+                                     Margin="0,0,10,0" KeyDown="UrlTextBox_KeyDown"/>
+                                     
+                            <Button x:Name="NavigateBtn" Grid.Column="1" 
+                                    Content="转到" Height="32" Width="60" Padding="15,6" 
+                                    Background="#007ACC" Foreground="White" 
+                                    Style="{StaticResource NormalButtonStyle}"
+                                    Click="Navigate_Click"/>
+                        </Grid>
+                    </Border>
+                    
+                    <!-- WebView2 浏览器 -->
+                    <wv2:WebView2 x:Name="webView" Grid.Row="1"/>
+                </Grid>
+            </Border>
+            
+            <!-- 分隔线 -->
+            <GridSplitter Grid.Column="1" Background="#E5E5E5" HorizontalAlignment="Stretch"/>
+            
+            <!-- 数据管理区域 - 标签页设计 -->
+            <Border Grid.Column="2" Background="White" BorderBrush="#E5E5E5" BorderThickness="1">
+                <TabControl x:Name="DataTabControl" TabStripPlacement="Top">
+                    <!-- 会话管理标签 -->
+                    <TabItem Header="🏠 会话管理">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            
+                            <!-- 会话操作按钮 -->
+                            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="10" HorizontalAlignment="Right">
+                                <Button x:Name="RefreshSessionsBtn" Content="🔄" Padding="8" Margin="0,0,5,0" 
+                                        ToolTip="刷新会话列表" Click="RefreshSessions_Click"/>
+                                <Button x:Name="DeleteSessionBtn" Content="🗑️" Padding="8" 
+                                        ToolTip="删除选中会话" Click="DeleteSession_Click"/>
+                            </StackPanel>
+                            
+                            <!-- 会话列表 -->
+                            <ListView x:Name="SessionsListView" Grid.Row="1" Margin="5" 
+                                      SelectionChanged="SessionsListView_SelectionChanged">
+                                <ListView.View>
+                                    <GridView>
+                                        <GridViewColumn Header="会话名称" Width="120" DisplayMemberBinding="{Binding Name}"/>
+                                        <GridViewColumn Header="操作数" Width="50" DisplayMemberBinding="{Binding ActionCount}"/>
+                                        <GridViewColumn Header="网络请求" Width="70" DisplayMemberBinding="{Binding NetworkRequestCount}"/>
+                                        <GridViewColumn Header="状态" Width="60">
+                                            <GridViewColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding Status, Converter={StaticResource StatusConverter}}"/>
+                                                </DataTemplate>
+                                            </GridViewColumn.CellTemplate>
+                                        </GridViewColumn>
+                                        <GridViewColumn Header="创建时间" Width="120" DisplayMemberBinding="{Binding StartTime, StringFormat=MM-dd HH:mm}"/>
+                                    </GridView>
+                                </ListView.View>
+                            </ListView>
+                        </Grid>
+                    </TabItem>
+                    
+                    <!-- 操作历史标签 -->
+                    <TabItem Header="📋 操作历史">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            
+                            <!-- 筛选条件 -->
+                            <Border Grid.Row="0" Background="#F8F9FA" BorderBrush="#E5E5E5" BorderThickness="0,0,0,1" Padding="10">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="筛选:" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <ComboBox x:Name="ActionTypeFilterCombo" Width="100" Margin="0,0,10,0" 
+                                              SelectionChanged="FilterActions"/>
+                                    <TextBox x:Name="UrlFilterTextBox" Width="150" Margin="0,0,10,0" 
+                                             VerticalContentAlignment="Center" 
+                                             TextChanged="FilterActions" ToolTip="URL筛选"/>
+                                    <Button x:Name="ClearFilterBtn" Content="清空" Padding="8,4" 
+                                            Click="ClearFilter_Click"/>
+                                </StackPanel>
+                            </Border>
+                            
+                            <!-- 操作按钮 -->
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="10" HorizontalAlignment="Right">
+                                <Button x:Name="CopyActionBtn" Content="📋 复制" Padding="8" Margin="0,0,5,0" 
+                                        ToolTip="复制选中操作信息" Click="CopyAction_Click"/>
+                                <Button x:Name="DeleteActionBtn" Content="🗑️ 删除" Padding="8" 
+                                        ToolTip="删除选中操作" Click="DeleteAction_Click"/>
+                            </StackPanel>
+                            
+                            <!-- 操作列表 -->
+                            <ListView x:Name="ActionsListView" Grid.Row="2" Margin="5" 
+                                      SelectionChanged="ActionsListView_SelectionChanged">
+                                <ListView.View>
+                                    <GridView>
+                                        <GridViewColumn Header="时间" Width="70" DisplayMemberBinding="{Binding Timestamp, StringFormat=HH:mm:ss}"/>
+                                        <GridViewColumn Header="操作" Width="60" DisplayMemberBinding="{Binding ActionType}"/>
+                                        <GridViewColumn Header="描述" Width="200" DisplayMemberBinding="{Binding Description}"/>
+                                    </GridView>
+                                </ListView.View>
+                            </ListView>
+                        </Grid>
+                    </TabItem>
+                    
+                    <!-- 网络请求标签 -->
+                    <TabItem Header="🌐 网络请求">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="2*"/>
+                                <RowDefinition Height="5"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            
+                            <!-- 筛选条件 -->
+                            <Border Grid.Row="0" Background="#F8F9FA" BorderBrush="#E5E5E5" BorderThickness="0,0,0,1" Padding="10">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="筛选:" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <ComboBox x:Name="MethodFilterCombo" Width="80" Margin="0,0,10,0" 
+                                              SelectionChanged="FilterNetworkRequests"/>
+                                    <TextBox x:Name="NetworkUrlFilterTextBox" Width="200" Margin="0,0,10,0" 
+                                             VerticalContentAlignment="Center" 
+                                             TextChanged="FilterNetworkRequests" ToolTip="URL筛选"/>
+                                    <ComboBox x:Name="StatusCodeFilterCombo" Width="100" Margin="0,0,10,0" 
+                                              SelectionChanged="FilterNetworkRequests"/>
+                                    <Button x:Name="ClearNetworkFilterBtn" Content="清空" Padding="8,4" 
+                                            Click="ClearNetworkFilter_Click"/>
+                                </StackPanel>
+                            </Border>
+                            
+                            <!-- 操作按钮 -->
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="10" HorizontalAlignment="Right">
+                                <Button x:Name="CopyCurlBtn" Content="⚡ cURL" Padding="8" Margin="0,0,5,0" 
+                                        ToolTip="复制选中网络请求的cURL命令" Click="CopyCurl_Click"/>
+                                <Button x:Name="CopyNetworkRequestBtn" Content="📋 复制" Padding="8" Margin="0,0,5,0" 
+                                        ToolTip="复制选中网络请求完整信息" Click="CopyNetworkRequest_Click"/>
+                                <Button x:Name="DeleteNetworkRequestBtn" Content="🗑️ 删除" Padding="8" 
+                                        ToolTip="删除选中网络请求" Click="DeleteNetworkRequest_Click"/>
+                            </StackPanel>
+                            
+                            <!-- 网络请求列表 -->
+                            <ListView x:Name="NetworkRequestsListView" Grid.Row="2" Margin="5" 
+                                      SelectionChanged="NetworkRequestsListView_SelectionChanged">
+                                <ListView.View>
+                                    <GridView>
+                                        <GridViewColumn Header="时间" Width="70" DisplayMemberBinding="{Binding Timestamp, StringFormat=HH:mm:ss}"/>
+                                        <GridViewColumn Header="方法" Width="60" DisplayMemberBinding="{Binding Method}"/>
+                                        <GridViewColumn Header="状态" Width="50" DisplayMemberBinding="{Binding StatusCode}"/>
+                                        <GridViewColumn Header="URL" Width="250" DisplayMemberBinding="{Binding Url}"/>
+                                        <GridViewColumn Header="类型" Width="100" DisplayMemberBinding="{Binding ContentType}"/>
+                                        <GridViewColumn Header="耗时" Width="60" DisplayMemberBinding="{Binding Duration}"/>
+                                    </GridView>
+                                </ListView.View>
+                            </ListView>
+                            
+                            <!-- 分隔条 -->
+                            <GridSplitter Grid.Row="3" Height="5" HorizontalAlignment="Stretch" 
+                                         Background="#E5E5E5" ShowsPreview="True"/>
+                            
+                            <!-- 网络请求详情 -->
+                            <TabControl Grid.Row="4" x:Name="NetworkDetailsTabControl" Margin="5">
+                                <TabItem Header="📄 基本信息">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <StackPanel Margin="10" x:Name="NetworkBasicInfoPanel">
+                                            <StackPanel.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="📋 复制所有基本信息" Click="CopyAllBasicInfo_Click"/>
+                                                    <MenuItem Header="🔗 复制请求URL" Click="CopyRequestUrl_Click"/>
+                                                    <MenuItem Header="⚡复制cURL命令" Click="CopyCurlCommand_Click"/>
+                                                </ContextMenu>
+                                            </StackPanel.ContextMenu>
+                                            
+                                            <TextBlock Text="选择一个网络请求查看详情" FontStyle="Italic" 
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" 
+                                                       x:Name="NoNetworkSelectionText"/>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </TabItem>
+                                
+                                <TabItem Header="📤 请求信息">
+                                    <Grid Margin="5">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        
+                                        <TextBlock Grid.Row="0" Text="请求头 (Request Headers):" FontWeight="Bold" Margin="5"/>
+                                        <TextBox x:Name="RequestHeadersTextBox" Grid.Row="1" Margin="5" 
+                                                 IsReadOnly="True" TextWrapping="Wrap" 
+                                                 VerticalScrollBarVisibility="Auto" 
+                                                 FontFamily="Consolas" FontSize="11"
+                                                 Background="#F8F9FA"/>
+                                        
+                                        <TextBlock Grid.Row="2" Text="请求体 (Request Body):" FontWeight="Bold" Margin="5"/>
+                                        <TextBox x:Name="RequestBodyTextBox" Grid.Row="3" Margin="5" 
+                                                 IsReadOnly="True" TextWrapping="Wrap" 
+                                                 VerticalScrollBarVisibility="Auto" 
+                                                 FontFamily="Consolas" FontSize="11"
+                                                 Background="#F8F9FA"/>
+                                    </Grid>
+                                </TabItem>
+                                
+                                <TabItem Header="📥 响应信息">
+                                    <Grid Margin="5">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        
+                                        <TextBlock Grid.Row="0" Text="响应头 (Response Headers):" FontWeight="Bold" Margin="5"/>
+                                        <TextBox x:Name="ResponseHeadersTextBox" Grid.Row="1" Margin="5" 
+                                                 IsReadOnly="True" TextWrapping="Wrap" 
+                                                 VerticalScrollBarVisibility="Auto" 
+                                                 FontFamily="Consolas" FontSize="11"
+                                                 Background="#F8F9FA"/>
+                                        
+                                        <TextBlock Grid.Row="2" Text="响应体 (Response Body):" FontWeight="Bold" Margin="5"/>
+                                        <TextBox x:Name="ResponseBodyTextBox" Grid.Row="3" Margin="5" 
+                                                 IsReadOnly="True" TextWrapping="Wrap" 
+                                                 VerticalScrollBarVisibility="Auto" 
+                                                 FontFamily="Consolas" FontSize="11"
+                                                 Background="#F8F9FA"/>
+                                    </Grid>
+                                </TabItem>
+                                
+                                <TabItem Header="🍪 Cookie信息">
+                                    <Grid Margin="5">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+                                        
+                                        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="5">
+                                            <TextBlock Text="请求Cookie (Request Cookies):" FontWeight="Bold" VerticalAlignment="Center"/>
+                                            <Button Content="📋 复制请求Cookie" Margin="10,0,0,0" Padding="5,2" 
+                                                    Click="CopyRequestCookies_Click" ToolTip="复制所有请求Cookie"/>
+                                        </StackPanel>
+                                        <TextBox x:Name="RequestCookiesTextBox" Grid.Row="1" Margin="5" 
+                                                 IsReadOnly="True" TextWrapping="Wrap" 
+                                                 VerticalScrollBarVisibility="Auto" 
+                                                 FontFamily="Consolas" FontSize="11"
+                                                 Background="#F8F9FA" 
+                                                 Text="选择网络请求查看Cookie信息"/>
+                                        
+                                        <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="5">
+                                            <TextBlock Text="响应Set-Cookie (Response Set-Cookie):" FontWeight="Bold" VerticalAlignment="Center"/>
+                                            <Button Content="📋 复制响应Cookie" Margin="10,0,0,0" Padding="5,2" 
+                                                    Click="CopyResponseCookies_Click" ToolTip="复制所有响应Cookie"/>
+                                        </StackPanel>
+                                        <TextBox x:Name="ResponseCookiesTextBox" Grid.Row="3" Margin="5" 
+                                                 IsReadOnly="True" TextWrapping="Wrap" 
+                                                 VerticalScrollBarVisibility="Auto" 
+                                                 FontFamily="Consolas" FontSize="11"
+                                                 Background="#F8F9FA" 
+                                                 Text="选择网络请求查看Cookie信息"/>
+                                    </Grid>
+                                </TabItem>
+                            </TabControl>
+                        </Grid>
+                    </TabItem>
+                    
+                    <!-- 操作详情标签 -->
+                    <TabItem Header="🔍 操作详情">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="10" x:Name="ActionDetailsPanel">
+                                <TextBlock Text="选择一个操作查看详情" FontStyle="Italic" 
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" 
+                                           x:Name="NoSelectionText"/>
+                                
+                                <Grid x:Name="ActionDetailsGrid" Visibility="Collapsed">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    
+                                    <!-- 基本信息 -->
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="操作类型:" FontWeight="Bold" Margin="0,0,10,5"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="1" x:Name="ActionTypeText" Margin="0,0,0,5"/>
+                                    
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="时间:" FontWeight="Bold" Margin="0,0,10,5"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="1" x:Name="TimestampText" Margin="0,0,0,5"/>
+                                    
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="页面URL:" FontWeight="Bold" Margin="0,0,10,5"/>
+                                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="UrlText" IsReadOnly="True" 
+                                             TextWrapping="Wrap" Margin="0,0,0,5" Background="#F8F9FA"/>
+                                    
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="页面标题:" FontWeight="Bold" Margin="0,0,10,5"/>
+                                    <TextBlock Grid.Row="3" Grid.Column="1" x:Name="PageTitleText" TextWrapping="Wrap" Margin="0,0,0,5"/>
+                                    
+                                    <TextBlock Grid.Row="4" Grid.Column="0" Text="操作值:" FontWeight="Bold" Margin="0,0,10,5"/>
+                                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="ValueText" IsReadOnly="True" 
+                                             TextWrapping="Wrap" Margin="0,0,0,10" Background="#F8F9FA"/>
+                                    
+                                    <!-- 元素信息 -->
+                                    <TextBlock Grid.Row="5" Grid.Column="0" Grid.ColumnSpan="2" Text="元素信息" 
+                                               FontWeight="Bold" FontSize="14" Margin="0,10,0,5"/>
+                                    
+                                    <StackPanel Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="2" x:Name="ElementInfoPanel">
+                                        <!-- 元素信息将在代码中动态添加 -->
+                                    </StackPanel>
+                                    
+                                    <!-- 操作按钮 -->
+                                    <StackPanel Grid.Row="7" Grid.Column="0" Grid.ColumnSpan="2" 
+                                                Orientation="Horizontal" Margin="0,20,0,0">
+                                        <Button x:Name="CopyElementSelectorBtn" Content="复制选择器" Padding="10,5" 
+                                                Margin="0,0,10,0" Click="CopyElementSelector_Click"/>
+                                        <Button x:Name="CopyActionInfoBtn" Content="复制操作信息" Padding="10,5" 
+                                                Click="CopyActionInfo_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                </TabControl>
+            </Border>
+        </Grid>
+        
+        <!-- 状态栏 -->
+        <Border Grid.Row="2" Background="#F8F9FA" BorderBrush="#E5E5E5" BorderThickness="0,1,0,0" Padding="10,5">
+    <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                
+                <TextBlock x:Name="StatusTextBlock" Grid.Column="0" 
+                           Text="就绪 - 请开始录制或选择现有会话" VerticalAlignment="Center"/>
+                           
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <TextBlock Text="录制状态:" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                    <Ellipse x:Name="RecordingIndicator" Width="12" Height="12" 
+                             Fill="#95A5A6" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="RecordingStatusText" Text="未录制" 
+                               Margin="5,0,15,0" VerticalAlignment="Center"/>
+                               
+                    <TextBlock Text="当前会话操作数:" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="ActionCountText" Text="0" 
+                               Margin="0,0,0,0" VerticalAlignment="Center" FontWeight="Bold"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
